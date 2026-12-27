@@ -33,6 +33,14 @@ check_link() {
     }
 }
 
+# As its own user, like install.sh and the server do.
+for file in compose.yaml models/bge-small-en-v1.5/config.json models/bge-small-en-v1.5/model.safetensors; do
+    docker run --rm --network none --entrypoint test "$image" -r "/usr/share/slim-email-server/$file" || {
+        echo "The server can't read $file in the image." >&2
+        exit 1
+    }
+done
+
 docker run -d --name "$name" -e SLIM_EMAIL_PUBLIC_URL=https://127.0.0.1:8787 \
     --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
     --memory 384m -v "$name-data:/data" -v "$name-keys:/keys" "$image" >/dev/null

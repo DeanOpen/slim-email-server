@@ -18,6 +18,9 @@ FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates libdbus-1-3 \
  && rm -rf /var/lib/apt/lists/*
+# First, because a folder that ADD makes gets the mode of its file, and then
+# nobody but root can open it.
+RUN install -d -m 755 /usr/share/slim-email-server/models/bge-small-en-v1.5
 # The small model for search by meaning (BAAI, MIT licence), so nothing has to be
 # downloaded. The checksums are those of the desktop app.
 ADD --chmod=644 --checksum=sha256:094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750 https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/config.json /usr/share/slim-email-server/models/bge-small-en-v1.5/

@@ -22,7 +22,11 @@ docker pull "$image" || docker image inspect "$image" >/dev/null 2>&1 || fail "C
 mkdir -p "$folder"
 cd "$folder"
 # A file that is there may have been changed on purpose.
-[ -e compose.yaml ] || docker run --rm --network none --entrypoint cat "$image" /usr/share/slim-email-server/compose.yaml </dev/null >compose.yaml
+# An empty one is left from a try that failed.
+if [ ! -s compose.yaml ]; then
+    docker run --rm --network none --entrypoint cat "$image" /usr/share/slim-email-server/compose.yaml </dev/null >compose.yaml.new
+    mv compose.yaml.new compose.yaml
+fi
 if [ "$version" != latest ]; then
     touch .env
     grep -v '^SLIM_EMAIL_VERSION=' .env >.env.new || true
