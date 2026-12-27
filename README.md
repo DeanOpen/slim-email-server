@@ -54,9 +54,6 @@ your router: the server couldn't tell strangers apart.
 **On a rented container host** with one folder and no own network, see
 [docs/runpod.md](docs/runpod.md), which holds for similar hosts too.
 
-**On Cloudflare:** not possible yet. [cloudflare/](cloudflare/README.md) is an unfinished
-experiment that has never run there, and no image is published for it.
-
 ## Update
 
 ```
@@ -265,7 +262,6 @@ for the phone. An iPhone needs this way. The relay is `https://rpn.slim.email`, 
   reach a server in your home network. It then looks as if the server were off.
 - Mail that came while the server was stopped is announced when it is back, up to
   12 hours later; more than 10 messages as one count.
-- A server on Cloudflare can't send notifications yet, by either way.
 
 ## Settings
 

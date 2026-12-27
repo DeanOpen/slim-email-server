@@ -22,7 +22,6 @@ What the messages look like exactly is under "On the wire", below. The types are
 - `show` is applied on the server when a message is sent, so what isn't to be shown never leaves it, also when the setting changed while messages waited.
 - Limits: one stream per subscription (a new one replaces it), 10 PUTs and 5 tests a minute per device, no titles, addresses or tokens in logs.
 - After a restore, waiting messages are dropped and subscriptions stay. Cursors follow the clock, so they never go back, and a phone needn't be opened for it to go on. A device added after the backup has no subscription there and gets 401.
-- Sleeping hosts: a server on Cloudflare takes no subscriptions for now: PUT answers 409 `wrong_state`, and the app says that this server can't send notifications yet. The plan for later is on the branch `feat/notifications-asleep`: the Worker holds the streams.
 
 ## On the wire
 Every request carries `slim-protocol: 1` and `slim-server: <server id>`; another server answers 421 before it looks at a token. Errors are the usual `{code, message, retryAfterMs?}`. Readers ignore fields and message types they don't know.
