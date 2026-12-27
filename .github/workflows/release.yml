@@ -47,7 +47,8 @@ jobs:
 
   build:
     name: Build (${{ matrix.arch }})
-    needs: check
+    # Beside the tests, not after them. Nothing gets a name people can download
+    # until both are done: see "publish".
     # Add required reviewers to this environment to approve each release.
     environment: release
     permissions:
@@ -70,6 +71,8 @@ jobs:
           target: server
           load: true
           tags: slim-email-server:check
+          # What CI built from the same source, instead of compiling it again.
+          cache-from: type=gha,scope=${{ matrix.arch }}
       - name: Try the image before anyone can download it
         run: scripts/smoke-test.sh slim-email-server:check
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -118,7 +121,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
