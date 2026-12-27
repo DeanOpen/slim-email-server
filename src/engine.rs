@@ -1,6 +1,7 @@
 //! The only module that touches comail-core and comail-api: the mail engine
 //! with its folder, database, passwords and sign-ins.
 
+use crate::config::SearchModel;
 use crate::control::Control;
 use crate::notifications::News;
 use crate::oauth::{Broker, Expected};
@@ -39,6 +40,53 @@ pub enum Forbidden {
     DeviceOnly,
     /// It names files on this server's disk, or attachments that aren't blobs.
     Files,
+}
+
+/// Use this model, or none when it wouldn't fit into the memory: a server that
+/// is stopped for taking too much doesn't fetch or send mail.
+async fn search_by_meaning(core: &Core, model: SearchModel) -> anyhow::Result<()> {
+    let (name, needs) = match model {
+        SearchModel::English => ("bge-small-en-v1.5", ENGLISH_NEEDS),
+        SearchModel::Multilingual => ("paraphrase-multilingual-MiniLM-L12-v2", MULTILINGUAL_NEEDS),
+    };
+    let messages = u64::try_from(core.embedding_status().await?.total)?;
+    let needs = needs + messages * MESSAGE_NEEDS;
+    let fits = memory_limit().is_none_or(|limit| needs <= limit);
+    if fits {
+        tracing::info!("search by meaning is on ({name})");
+    } else {
+        tracing::warn!("search by meaning is off: it needs about {} MB of memory here", needs / MB);
+    }
+    let mut settings = core.get_settings().await?;
+    let backend = if fits { "local" } else { "off" };
+    let other_model = settings.embedding_model != name;
+    if other_model || settings.embedding_backend != backend {
+        settings.embedding_model = name.into();
+        settings.embedding_backend = backend.into();
+        core.set_settings(settings).await?;
+    }
+    if other_model {
+        // What the other model made of the mail is of no use to this one.
+        core.semantic_reindex().await?;
+    }
+    Ok(())
+}
+
+const MB: u64 = 1024 * 1024;
+/// The whole server with the model at work, measured, and some room.
+const ENGLISH_NEEDS: u64 = 650 * MB;
+const MULTILINGUAL_NEEDS: u64 = 1600 * MB;
+/// 384 numbers for each part of a message, and most messages have one or two.
+const MESSAGE_NEEDS: u64 = 3 * 1024;
+
+/// The container's limit or the machine's memory, whichever is less.
+fn memory_limit() -> Option<u64> {
+    let container = std::fs::read_to_string("/sys/fs/cgroup/memory.max").ok().and_then(|text| text.trim().parse().ok());
+    let machine = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| {
+        let line = text.lines().find_map(|line| line.strip_prefix("MemTotal:"))?;
+        line.trim().strip_suffix("kB")?.trim().parse::<u64>().ok().map(|kib| kib * 1024)
+    });
+    container.into_iter().chain(machine).min()
 }
 
 /// Decides before a command reaches the engine.
@@ -168,6 +216,7 @@ impl Engine {
         broker: Arc<Broker>,
         outside: &Outside,
         opens_base: Option<url::Url>,
+        smart_search: Option<SearchModel>,
     ) -> anyhow::Result<Engine> {
         std::fs::create_dir_all(&folder).with_context(|| format!("can't create {}", folder.display()))?;
         // An old copy may list mail that was sent since; the engine then holds
@@ -179,7 +228,7 @@ impl Engine {
                 credentials: Credentials::new(Secrets(control.clone())),
                 oauth: OAuthClient::new(Arc::new(Redirects(broker))),
                 db: DbOptions { page_cache_kib: 4096, key: Some(DbKey::new(key)), ..DbOptions::default() },
-                local_embeddings: false,
+                local_embeddings: smart_search.is_some(),
                 mcp_server: false,
                 restored,
                 new_epoch: outside.new_epoch,
@@ -193,6 +242,12 @@ impl Engine {
         .await?;
         if restored {
             control.clear_restored()?;
+        }
+        if let Some(model) = smart_search {
+            // Mail matters more than finding it by meaning.
+            if let Err(error) = search_by_meaning(&core, model).await {
+                tracing::error!("can't set up search by meaning: {error:#}");
+            }
         }
         // No interface will say it is ready; without this, syncing waits.
         core.notify_ui_ready();

@@ -8,6 +8,11 @@ description = "Keeps your Slim Email mailbox running on a machine of your own"
 [workspace]
 exclude = ["vendor"]
 
+[features]
+default = ["smart-search"]
+# Search by meaning, with a language model that runs inside the server.
+smart-search = ["comail-core/local-embeddings"]
+
 [dependencies]
 # Used only from src/engine.rs.
 comail-api = { path = "vendor/comail/src-tauri/crates/comail-api", default-features = false }

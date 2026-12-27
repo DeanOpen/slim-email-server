@@ -1,5 +1,6 @@
 //! Keeps the mail engine running and runs devices' commands on it.
 
+use crate::config::{Config, SearchModel};
 use crate::control::Control;
 use crate::crypto::{self, Root};
 use crate::engine::{Done, Engine, Events, MoveStep};
@@ -30,6 +31,7 @@ pub struct Mailbox {
     control: Arc<Control>,
     key: [u8; 32],
     outside: Outside,
+    smart_search: Option<SearchModel>,
     pub broker: Arc<Broker>,
     opens_base: Option<url::Url>,
     engine: OnceCell<Engine>,
@@ -79,10 +81,11 @@ pub fn key(root: &Root) -> [u8; 32] {
 }
 
 impl Mailbox {
-    pub fn new(data_dir: &Path, control: Arc<Control>, key: [u8; 32], outside: Outside, opens_base: Option<url::Url>) -> Mailbox {
+    pub fn new(config: &Config, control: Arc<Control>, key: [u8; 32], outside: Outside) -> Mailbox {
         Mailbox {
-            opens_base,
-            folder: folder(data_dir),
+            opens_base: config.opens_url.clone(),
+            smart_search: config.smart_search,
+            folder: folder(&config.data_dir),
             control,
             key,
             outside,
@@ -116,6 +119,7 @@ impl Mailbox {
                     this.broker.clone(),
                     &this.outside,
                     this.opens_base.clone(),
+                    this.smart_search,
                 )
                 .await?;
                 // Here too: a server that is only woken for a minute at a time

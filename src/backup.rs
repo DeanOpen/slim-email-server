@@ -53,7 +53,7 @@ pub fn write(config: &Config, out: &mut impl Write) -> Result<()> {
             continue;
         }
         if entry.file_type()?.is_dir() {
-            archive.append_dir_all(&name, entry.path())?;
+            append_folder(&mut archive, Path::new(&name), &entry.path())?;
         } else {
             archive.append_path_with_name(entry.path(), &name)?;
         }
@@ -61,6 +61,25 @@ pub fn write(config: &Config, out: &mut impl Write) -> Result<()> {
     let Sealing { sealer, .. } = archive.into_inner()?;
     out.write_all(&sealer.finish())?;
     out.flush()?;
+    Ok(())
+}
+
+/// Everything in the folder but the search models: they are large, the same for
+/// everyone, and come back by themselves.
+fn append_folder(archive: &mut tar::Builder<impl Write>, name: &Path, folder: &Path) -> Result<()> {
+    archive.append_dir(name, folder)?;
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = name.join(entry.file_name());
+        if name == Path::new("mail/models") {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            append_folder(archive, &name, &entry.path())?;
+        } else {
+            archive.append_path_with_name(entry.path(), &name)?;
+        }
+    }
     Ok(())
 }
 

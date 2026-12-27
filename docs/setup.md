@@ -27,7 +27,7 @@ Then: [update](#update), [back up](#back-up), [when something doesn't work](#whe
 
 Any of them needs Docker with its compose plugin:
 [install Docker](https://docs.docker.com/engine/install/). The server itself is
-limited to 384 MB of memory. For disk space, plan for the size of your mailbox.
+limited to 1 GB of memory, and to 384 MB without [search by meaning](#ai-and-search-by-meaning). For disk space, plan for the size of your mailbox.
 
 One server is for one person, with as many mail accounts as you like.
 
@@ -177,6 +177,23 @@ A rented server from step 2 is already reachable.
 
 To see when mail you sent was opened, the server needs another small public address:
 [open tracking](open-tracking.md).
+
+## AI and search by meaning
+
+**Search by meaning** finds an email even when you use other words than it does:
+"car repair" also finds "invoice for the workshop". The assistant uses it to find the
+emails it answers from. It runs inside your server, so your mail goes to nobody for it.
+New mail and your old mail are read in the background; with a large mailbox that takes
+a while the first time.
+
+It works best with English mail; other languages are found by their words. To turn it
+off and save memory, put `SLIM_EMAIL_SMART_SEARCH=0` into `.env` and run
+`docker compose up -d`. When the memory isn't enough, the server leaves it off by itself
+and says so in `docker compose logs`; searching by words always works.
+
+**The AI features**, such as the assistant, summaries, replies and sorting, need an AI
+service you choose in the app under Settings, with your own key. The server then sends
+that service the emails a task needs.
 
 ## Update
 

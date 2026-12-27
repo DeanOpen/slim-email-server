@@ -45,7 +45,10 @@ impl MailServers {
         let (certificate, key) = (dir.join("smtp.crt"), dir.join("smtp.key"));
         let mut openssl = Command::new("openssl");
         openssl.args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-keyout"]);
-        output(openssl.arg(&key).arg("-out").arg(&certificate));
+        openssl.arg(&key).args(["-addext", "subjectAltName=DNS:localhost,DNS:host.docker.internal"]);
+        output(openssl.arg("-out").arg(&certificate));
+        // The container's mail server has a user of its own.
+        output(Command::new("chmod").arg("644").arg(&key));
         let delivered = dir.join("delivered");
         // The engine's own, with a free port instead of its fixed one.
         let smtp_port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -55,10 +58,13 @@ impl MailServers {
         let sink = dir.join("smtp_sink.py");
         std::fs::write(&sink, script.replace("PORT = 10588", &format!("PORT = {smtp_port}"))).unwrap();
         let mut python = Command::new("python3");
-        let smtp = python.arg(sink).arg(&delivered).arg(certificate).arg(key).stdout(Stdio::null()).spawn().unwrap();
+        let smtp = python.arg(sink).arg(&delivered).arg(&certificate).arg(&key).stdout(Stdio::null()).spawn().unwrap();
 
         let mut docker = Command::new("docker");
         docker.args(["run", "-d", "--rm", "--label", "slim-email-server-test", "-e", "USER_PASSWORD={plain}pass"]);
+        for (file, name) in [(&certificate, "crt"), (&key, "key")] {
+            docker.args(["-v", &format!("{}:/etc/dovecot/ssl/tls.{name}:ro", file.canonicalize().unwrap().display())]);
+        }
         let container = output(docker.args(["-p", "127.0.0.1::31993", "dovecot/dovecot:latest"]));
         let port = output(Command::new("docker").args(["port", &container, "31993"]));
         let imap_port = port.lines().next().unwrap().rsplit(':').next().unwrap().parse().unwrap();
@@ -546,4 +552,102 @@ async fn notification_scenario() {
     assert_silent(&mut on_phone, 15).await;
     server.stop().await;
     assert_nothing_readable(&restored.data_dir);
+}
+
+/// The finished image, with as much memory as people give it:
+///
+///     docker build --target server -t slim-email-server:check .
+///     IMAGE=slim-email-server:check cargo test --test mail -- --ignored --nocapture meaning
+#[test]
+#[ignore = "needs Docker, Python and the image"]
+fn mail_is_found_by_meaning() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(meaning_scenario());
+}
+
+async fn meaning_scenario() {
+    let image = std::env::var("IMAGE").expect("IMAGE names the image to try");
+    let model = std::env::var("MODEL").unwrap_or_else(|_| "english".into());
+    let memory = std::env::var("MEMORY").unwrap_or_else(|_| "1g".into());
+    let dir = tempfile::tempdir().unwrap();
+    let mail = MailServers::start(dir.path());
+    // In other words than the search below, and for one model in another language.
+    let bill =
+        if model == "english" { "The invoice for fixing the car is attached" } else { "Gửi anh hóa đơn sửa xe ô tô" };
+    mail.receive(dir.path(), "From the workshop", bill);
+    mail.receive(dir.path(), "Dinner", "Shall we cook pasta on Friday evening?");
+    mail.receive(dir.path(), "Choir", "Rehearsal moves to the small hall on Monday.");
+    // Long ones take the most memory.
+    let long = "The committee discussed the timetable of the new library and its opening hours. ".repeat(200);
+    for number in 0..8 {
+        mail.receive(dir.path(), &format!("Minutes {number}"), &long);
+    }
+
+    let mut docker = Command::new("docker");
+    docker.args(["run", "-d", "--label", "slim-email-server-test", "--read-only", "--tmpfs", "/tmp:size=128m,mode=1777"]);
+    docker.args(["--cap-drop", "ALL", "--memory", &memory, "-p", "127.0.0.1::8787", "-v", "/data", "-v", "/keys"]);
+    docker.args(["-e", "SLIM_EMAIL_PUBLIC_URL=https://127.0.0.1:8787"]);
+    docker.args(["-e", "RUST_LOG=warn,slim_email_server=info,comail_core::embed=info"]);
+    let container = Container(output(docker.args(["-e", &format!("SLIM_EMAIL_SMART_SEARCH={model}"), &image])));
+    let port = output(Command::new("docker").args(["port", &container.0, "8787"]));
+    let port = port.lines().next().unwrap().rsplit(':').next().unwrap().parse().unwrap();
+    for tries in 0.. {
+        if container.run(&["slim-email-server", "healthcheck"]).status.success() {
+            break;
+        }
+        assert!(tries < 60, "it didn't start");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let link = container.run(&["slim-email-server", "link", "--json"]).stdout;
+    let link: Value = serde_json::from_slice(&link).unwrap();
+    let link = ConnectLink::parse(link["link"].as_str().unwrap()).unwrap();
+    let (laptop, _) = Client::new(&link, port).set_up(&link).await;
+    let mut account = account(&mail);
+    account["imapHost"] = "host.docker.internal".into();
+    account["smtpHost"] = "host.docker.internal".into();
+    account["trustedCertificate"] = std::fs::read_to_string(dir.path().join("smtp.crt")).unwrap().into();
+    ok(&laptop, "add_account_password", json!({ "args": account })).await;
+    thread(&laptop, "From the workshop").await;
+
+    let question = "automobile repair costs";
+    let mut found = String::new();
+    for _ in 0..600 {
+        found = ok(&laptop, "search", json!({ "args": { "query": question } })).await.to_string();
+        if found.contains("From the workshop") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    println!("{}", container.logs());
+    assert!(found.contains("From the workshop"), "{found}");
+    // The words of a message still come first.
+    let words = ok(&laptop, "search", json!({ "args": { "query": "pasta" } })).await.to_string();
+    assert!(words.contains("Dinner"), "{words}");
+    // Until the long ones are read too.
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    let peak = container.run(&["cat", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.stat"]).stdout;
+    let peak = String::from_utf8_lossy(&peak).into_owned();
+    println!("peak and use: {}", peak.lines().take(3).collect::<Vec<_>>().join(", "));
+    let events = String::from_utf8_lossy(&container.run(&["cat", "/sys/fs/cgroup/memory.events"]).stdout).replace('\n', ", ");
+    println!("{events}");
+    assert!(events.contains("oom_kill 0"));
+}
+
+struct Container(String);
+
+impl Container {
+    fn run(&self, command: &[&str]) -> std::process::Output {
+        Command::new("docker").arg("exec").arg(&self.0).args(command).output().unwrap()
+    }
+
+    fn logs(&self) -> String {
+        let logs = Command::new("docker").args(["logs", &self.0]).output().unwrap();
+        String::from_utf8_lossy(&logs.stdout).into_owned() + &String::from_utf8_lossy(&logs.stderr)
+    }
+}
+
+impl Drop for Container {
+    fn drop(&mut self) {
+        let _ = Command::new("docker").args(["rm", "-f", "-v", &self.0]).output();
+    }
 }

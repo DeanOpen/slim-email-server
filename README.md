@@ -54,13 +54,8 @@ your router: the server couldn't tell strangers apart.
 **On a rented container host** with one folder and no own network, see
 [docs/runpod.md](docs/runpod.md), which holds for similar hosts too.
 
-**On Cloudflare**, in your own account: **experimental**, see
-[cloudflare/README.md](cloudflare/README.md). Don't rely on it for your mail yet.
-It has never run on Cloudflare, and these parts have never been run anywhere:
-
-- the image for Cloudflare's machines (amd64), neither built in full nor started
-- the server within the 256 MB of memory of the smallest container there
-- the Worker together with the container
+**On Cloudflare:** not possible yet. [cloudflare/](cloudflare/README.md) is an unfinished
+experiment that has never run there, and no image is published for it.
 
 ## Update
 
@@ -286,6 +281,8 @@ All are optional.
 | `SLIM_EMAIL_ALLOW_LOCAL_RELAY` | `0` | `1` lets notifications go through a relay in your home network |
 | `SLIM_EMAIL_OPENS_URL` | off | the public https address for [open tracking](docs/open-tracking.md) |
 | `SLIM_EMAIL_OPENS_PORT` | `8789` | plain http for that address, to the same machine only; `0` when something in front serves the image itself |
+| `SLIM_EMAIL_SMART_SEARCH` | `english` in Docker, else `0` | [search by meaning](docs/setup.md#ai-and-search-by-meaning): `english` or `0`; `multilingual` is an experiment and needs 2 GB |
+| `SLIM_EMAIL_MEMORY` | `1g` | the most memory it may take; only with `compose.yaml` |
 | `SLIM_EMAIL_CERT_FILE`, `SLIM_EMAIL_CERT_KEY_FILE` | our own certificate | PEM files |
 | `SLIM_EMAIL_DATA_DIR` | `data` | |
 | `SLIM_EMAIL_KEY_FILE` | `keys/server.key` | must be outside the data folder |

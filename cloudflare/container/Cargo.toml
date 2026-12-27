@@ -10,7 +10,7 @@ exclude = ["replica"]
 
 [dependencies]
 slim-email-replica = { path = "replica" }
-slim-email-server = { path = "../.." }
+slim-email-server = { path = "../..", default-features = false }
 # Only for the error of its hook.
 comail-core = { path = "../../vendor/comail/src-tauri/crates/comail-core", default-features = false }
 

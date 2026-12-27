@@ -14,6 +14,17 @@ pub enum KeySource {
     Given(Secret),
 }
 
+/// The language model behind search by meaning. It runs in this server, so no
+/// mail goes anywhere for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchModel {
+    /// Small, and part of the image.
+    English,
+    /// Understands more than 50 languages. Downloaded once, about 480 MB. An
+    /// experiment: the engine is too strict about what it calls a match.
+    Multilingual,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -46,6 +57,8 @@ pub struct Config {
     pub temporary_disk: bool,
     /// Started for the person at this computer: see [`crate::host`].
     pub host: bool,
+    /// Also find mail by what it means. `None`: by its words only.
+    pub smart_search: Option<SearchModel>,
 }
 
 pub const PORT: u16 = 8787;
@@ -67,6 +80,7 @@ impl Config {
             client_ip_header: None,
             temporary_disk: false,
             host: false,
+            smart_search: None,
         }
     }
 
@@ -132,6 +146,12 @@ impl Config {
         );
         config.allow_local_relay = switch("SLIM_EMAIL_ALLOW_LOCAL_RELAY")?;
         config.client_ip_header = var("SLIM_EMAIL_CLIENT_IP_HEADER");
+        config.smart_search = match var("SLIM_EMAIL_SMART_SEARCH").as_deref() {
+            None | Some("0") => None,
+            Some("english" | "1") => Some(SearchModel::English),
+            Some("multilingual") => Some(SearchModel::Multilingual),
+            Some(_) => bail!("SLIM_EMAIL_SMART_SEARCH must be english, multilingual or 0"),
+        };
         Ok(config)
     }
 }
@@ -157,6 +177,15 @@ mod tests {
         let config = config(&[("SLIM_EMAIL_PUBLIC_URL", "")]).unwrap();
         assert_eq!((config.port, config.local_http_port, config.allow_internet), (PORT, None, false));
         assert_eq!(config.key, KeySource::File("keys/server.key".into()));
+    }
+
+    #[test]
+    fn search_by_meaning_is_a_choice() {
+        let search = |value| config(&[("SLIM_EMAIL_SMART_SEARCH", value)]).map(|config| config.smart_search);
+        assert_eq!((search("").unwrap(), search("0").unwrap()), (None, None));
+        assert_eq!(search("english").unwrap(), Some(SearchModel::English));
+        assert_eq!(search("multilingual").unwrap(), Some(SearchModel::Multilingual));
+        assert!(search("klingon").is_err());
     }
 
     #[test]

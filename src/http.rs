@@ -153,7 +153,7 @@ impl App {
         Ok(Arc::new(App {
             data_dir: config.data_dir.clone(),
             root,
-            mailbox: Arc::new(Mailbox::new(&config.data_dir, control.clone(), key, outside.clone(), config.opens_url.clone())),
+            mailbox: Arc::new(Mailbox::new(config, control.clone(), key, outside.clone())),
             opens,
             files: Arc::new(Semaphore::new(blobs::MOST_AT_ONCE)),
             links,
