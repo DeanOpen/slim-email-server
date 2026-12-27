@@ -162,6 +162,9 @@ and those accounts won't have to sign in again.
 Then connect the calendar once, on any device: *Settings*, *Calendar*. In Entra, the
 redirect address stays `http://localhost`, not the server's address.
 
+**Profile pictures.** The server looks them up for all your devices.
+[Where they come from, and how to show colleagues' photos](https://github.com/DeanOpen/slim-email/blob/master/docs/profile-pictures.md).
+
 ## 5. Add your other devices
 
 On a device that is connected, open the server page in *Settings* and add a device.
