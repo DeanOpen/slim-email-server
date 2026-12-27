@@ -151,11 +151,16 @@ Put the registration into `.env`, then run `docker compose up -d`:
 COMAIL_GOOGLE_CLIENT_ID=
 COMAIL_GOOGLE_CLIENT_SECRET=
 COMAIL_MS_CLIENT_ID=
-COMAIL_MS_CLIENT_SECRET=
 ```
 
-Leave out the lines you don't need. Use the same registration as on your computer,
+Microsoft needs only the ID. Leave out the lines you don't need. Use the same registration as on your computer,
 and those accounts won't have to sign in again.
+
+**Outlook calendar and Teams meetings.** Your registration needs the permission
+`Calendars.ReadWrite`
+([which ones to tick](https://github.com/DeanOpen/slim-email/blob/master/docs/oauth-setup.md#part-2-microsoft-outlookcom--microsoft-365)).
+Then connect the calendar once, on any device: *Settings*, *Calendar*. In Entra, the
+redirect address stays `http://localhost`, not the server's address.
 
 ## 5. Add your other devices
 
