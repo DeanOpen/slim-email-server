@@ -790,11 +790,14 @@ async fn unsubscribe(State(app): State<Arc<App>>, Auth(session): Auth) -> Reply<
 /// left it follows the shared settings. What it asked for stays stored.
 async fn in_force(app: &App, scope: Scope, tabs: Option<Vec<String>>) -> (Scope, Option<Vec<String>>) {
     let (Scope::Tabs, Some(mut tabs)) = (scope, tabs) else { return (scope, None) };
-    if let Ok(engine) = app.mailbox.engine() {
-        match engine.inbox_tabs().await {
-            Ok(existing) => tabs.retain(|tab| existing.contains(tab)),
-            Err(error) => tracing::error!("can't read the inbox tabs: {error:#}"),
-        }
+    // Right after a start the mailbox may still be opening.
+    let existing = async {
+        app.mailbox.start().await?;
+        app.mailbox.engine()?.inbox_tabs().await
+    };
+    match existing.await {
+        Ok(existing) => tabs.retain(|tab| existing.contains(tab)),
+        Err(error) => tracing::error!("can't read the inbox tabs: {error:#}"),
     }
     if tabs.is_empty() { (Scope::Shared, None) } else { (Scope::Tabs, Some(tabs)) }
 }

@@ -127,6 +127,9 @@ impl Host {
     pub fn start(&self, start_at_sign_in: bool) -> Result<Status> {
         let at_sign_in = self.at_sign_in()?;
         if start_at_sign_in {
+            // On Linux it goes into a folder in here, which a new account may not have.
+            #[cfg(target_os = "linux")]
+            std::fs::create_dir_all(dirs::home_dir().context("there is no home folder")?.join(".config"))?;
             at_sign_in.enable().context("can't start the server at sign-in")?;
         } else if at_sign_in.is_enabled().unwrap_or(false) {
             at_sign_in.disable()?;
