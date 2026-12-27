@@ -1,0 +1,14 @@
+{
+  "name": "slim-email-server (untested)",
+  "image": "ghcr.io/deanopen/slim-email-server:VERSION-one-folder",
+  "category": "CPU",
+  "public": false,
+  "serverless": false,
+  "disk": 5,
+  "mounts": { "persistent": { "size": 20, "path": "/workspace" } },
+  "ports": ["8787/tcp"],
+  "env": {
+    "SLIM_EMAIL_KEY": "{{ RUNPOD_SECRET_slim_email_key }}",
+    "SLIM_EMAIL_ALLOW_INTERNET": "1"
+  }
+}

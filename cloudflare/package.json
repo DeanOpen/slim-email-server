@@ -1,0 +1,39 @@
+{
+  "name": "slim-email-server-cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Runs a Slim Email server for one person on Cloudflare",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "setup": "node scripts/setup.mjs",
+    "types": "wrangler types --env-interface Env",
+    "test": "vitest run",
+    "test:e2e": "node test/e2e/run.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "uqr": "^0.1.2"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SLIM_EMAIL_KEY": {
+        "description": "Locks your mail. Use **at least 40 random letters and digits** from a password manager and keep a copy: without it, only your recovery key opens your mail. Never change it."
+      },
+      "SETUP_PASSWORD": {
+        "description": "You type this on your server's page to connect a device, now and after reinstalling the app. At least 12 characters."
+      },
+      "MODE": {
+        "description": "`sleep` checks mail every few minutes and costs least. `instant` stays connected, for about $2 a month more."
+      }
+    }
+  }
+}

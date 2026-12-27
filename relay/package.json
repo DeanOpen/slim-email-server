@@ -1,0 +1,23 @@
+{
+  "name": "slim-email-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Wakes phones for Slim Email servers, through Google and Apple",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "ban": "node ban.ts ban",
+    "unban": "node ban.ts unban",
+    "banned": "node ban.ts list",
+    "check": "node check.ts",
+    "deploy": "wrangler deploy",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,3 @@
+[submodule "vendor/comail"]
+	path = vendor/comail
+	url = https://github.com/DeanOpen/slim-email.git

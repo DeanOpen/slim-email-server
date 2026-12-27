@@ -1,0 +1,31 @@
+# Works as it is, on a Linux machine: docker compose up -d
+# To build it from source instead, see compose.build.yaml.
+name: slim-email
+services:
+  slim-email:
+    # SLIM_EMAIL_VERSION in a file .env keeps one version.
+    image: ghcr.io/deanopen/slim-email-server:${SLIM_EMAIL_VERSION:-latest}
+    restart: unless-stopped
+    # The server must see the home network's real addresses: to name its own in
+    # links, and to turn away anyone who isn't in it.
+    network_mode: host
+    volumes:
+      - data:/data
+      - keys:/keys
+    # Optional settings; see the README.
+    env_file: [{ path: .env, required: false }]
+    read_only: true
+    # In memory: attachments being sent pass through here.
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    pids_limit: 128
+    stop_grace_period: 20s
+    logging:
+      options: { max-size: 5m, max-file: "2" }
+
+volumes:
+  data:
+  # Holds only the server key.
+  keys:

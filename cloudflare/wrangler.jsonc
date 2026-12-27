@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "slim-email-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Off: request logs would list which commands your devices use, and when.
+  "observability": { "enabled": false },
+  // Variables that you add in the dashboard survive a deploy. Those named here
+  // are set from here each time.
+  "keep_vars": true,
+  "vars": {
+    // "sleep": the server runs only when there is something to do.
+    // "instant": it stays connected to your mail provider.
+    "MODE": "sleep",
+    // Sleep mode: minutes between two looks at your mail, 1 to 60.
+    "CHECK_MINUTES": "5"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "SERVER", "class_name": "MailServer" }]
+  },
+  "exports": {
+    "MailServer": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "slim-email-server" }],
+  "containers": [
+    {
+      "class_name": "MailServer",
+      "scheduling_policy": "durable_object",
+      "images": { "server": { "dockerfile": "./image/Dockerfile" } }
+    }
+  ]
+}

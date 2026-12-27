@@ -1,0 +1,220 @@
+name: Release
+
+# A tag such as v0.1.0 publishes the image to GitHub Packages (ghcr.io) for
+# Intel/AMD and ARM machines, and the plain program to the release page.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+env:
+  # GitHub Packages only takes lower-case names.
+  IMAGE: ghcr.io/deanopen/slim-email-server
+
+jobs:
+  check:
+    name: Version and tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version"
+            exit 1
+          }
+          grep -q ":$version-cloudflare" cloudflare/image/Dockerfile || {
+            echo "::error::cloudflare/image/Dockerfile names another version than $version"
+            exit 1
+          }
+      - name: CI passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 1 90); do
+            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+            case "$state" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::CI: $state"; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI has no finished run for this commit. Push it to master first."
+          exit 1
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: check
+    # Add required reviewers to this environment to approve each release.
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: server
+          load: true
+          tags: slim-email-server:check
+      - name: Try the image before anyone can download it
+        run: scripts/smoke-test.sh slim-email-server:check
+      # Cloudflare only runs Intel/AMD images.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: matrix.arch == 'amd64'
+        with:
+          context: .
+          file: cloudflare/container/Dockerfile
+          load: true
+          tags: slim-email-cloudflare:check
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.arch == 'amd64'
+        with:
+          node-version: 24
+      - name: Try the Cloudflare image too
+        if: matrix.arch == 'amd64'
+        run: node cloudflare/container/check/run.mjs --image slim-email-cloudflare:check
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: server
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: server
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          sbom: true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - id: folder
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: one-folder
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          sbom: true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - id: cloudflare
+        if: matrix.arch == 'amd64'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: cloudflare/container/Dockerfile
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          sbom: true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the program and the image ids
+        run: |
+          mkdir -p out/server out/folder out/program
+          if [ -n "$CLOUDFLARE" ]; then
+            mkdir -p out/cloudflare
+            touch "out/cloudflare/${CLOUDFLARE#sha256:}"
+          fi
+          touch "out/server/${SERVER#sha256:}" "out/folder/${FOLDER#sha256:}"
+          id=$(docker create slim-email-server:check)
+          docker cp "$id:/usr/local/bin/slim-email-server" .
+          docker rm "$id"
+          tar -czf "out/program/slim-email-server-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz" slim-email-server LICENSE README.md
+        env:
+          SERVER: ${{ steps.server.outputs.digest }}
+          FOLDER: ${{ steps.folder.outputs.digest }}
+          CLOUDFLARE: ${{ steps.cloudflare.outputs.digest }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.arch }}
+          path: out
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          pattern: build-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag one image for both kinds of machine
+        id: image
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          tag() { # folder with image ids, tag suffix
+            local images=() tags=(-t "$IMAGE:$version$2") id
+            for id in "out/$1"/*; do images+=("$IMAGE@sha256:${id##*/}"); done
+            # A test version such as 0.2.0-beta.1 never becomes "latest".
+            [[ "$version" == *-* ]] || tags+=(-t "$IMAGE:${version%.*}$2" -t "$IMAGE:latest$2")
+            docker buildx imagetools create "${tags[@]}" "${images[@]}"
+            digest=$(docker buildx imagetools inspect "$IMAGE:$version$2" --format '{{json .Manifest}}' | jq -r .digest)
+            echo "$1=$digest" >> "$GITHUB_OUTPUT"
+          }
+          tag server ""
+          tag folder -one-folder
+          tag cloudflare -cloudflare
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.server }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.folder }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.cloudflare }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/program/*.tar.gz
+      - name: Release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out/program && sha256sum -- *.tar.gz > SHA256SUMS)
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre --generate-notes \
+            --title "Slim Email server $GITHUB_REF_NAME" \
+            --notes "Docker image: \`$IMAGE:${GITHUB_REF_NAME#v}\`" \
+            out/program/* compose.yaml install.sh
